@@ -6,7 +6,7 @@ import inquirer from 'inquirer';
 import { withSpinner } from './spinner.js';
 import { renderLogo, renderHeader } from './logo.js';
 import { getHosts, addHost, removeHost, editHost, setDefaultRoot, loadHosts } from './hosts.js';
-import { generateVhostConfig } from './vhost.js';
+import { generateVhostConfig, getDefaultPort } from './vhost.js';
 import {
   isWindows,
   PATHS,
@@ -167,13 +167,18 @@ export async function doStart(ssl = false) {
   }
 
   // Start Apache HTTP Server + PHP Module
+  let apacheResult = null;
   await withSpinner('Starting Apache HTTP Server + PHP 8...', async () => {
-    const ok = await startApache(ssl);
-    if (!ok && !(await isApacheRunning())) {
+    apacheResult = await startApache(ssl);
+    if (!apacheResult?.ok && !(await isApacheRunning())) {
       throw new Error('Apache failed to start. Check configuration.');
     }
     return true;
   });
+
+  if (apacheResult?.switchedFrom) {
+    console.log(chalk.yellow(`  Note: Port ${apacheResult.switchedFrom} is blocked by Windows (${apacheResult.reason || 'reserved/in use'}). Switched default HTTP port to ${apacheResult.port}.`));
+  }
 
   // Start MariaDB / MySQL
   await withSpinner('Starting MariaDB / MySQL...', async () => {
@@ -184,14 +189,15 @@ export async function doStart(ssl = false) {
     return true;
   });
 
-  const port = ssl ? PORTS.apacheSsl : PORTS.apache;
+  const httpPort = apacheResult?.port || getDefaultPort();
+  const port = ssl ? PORTS.apacheSsl : httpPort;
   const proto = ssl ? 'https' : 'http';
   const url = `${proto}://localhost:${port}/`;
 
   console.log(chalk.green('\n  ✓ DDS is running successfully!'));
   console.log(chalk.dim(`  Document Root: ${chalk.white(defaultRoot)}`));
   console.log(chalk.dim(`  Web Server:    ${chalk.underline(url)}`));
-  console.log(chalk.dim(`  phpMyAdmin:    ${chalk.underline(`http://localhost:${PORTS.apache}/phpmyadmin/`)}\n`));
+  console.log(chalk.dim(`  phpMyAdmin:    ${chalk.underline(`http://localhost:${httpPort}/phpmyadmin/`)}\n`));
 
   openUrl(url);
 }
@@ -239,8 +245,9 @@ export async function doStatus() {
     const hostsData = loadHosts();
     const hosts = getHosts();
 
+    const httpPort = getDefaultPort();
     const apacheStatus = apacheOnline
-      ? chalk.bold.green('● RUNNING') + chalk.dim(`  (${apachePids.length || 1} processes, port ${PORTS.apache})`)
+      ? chalk.bold.green('● RUNNING') + chalk.dim(`  (${apachePids.length || 1} processes, port ${httpPort})`)
       : chalk.bold.red('● STOPPED');
 
     const mysqlStatus = mysqlOnline
@@ -275,14 +282,14 @@ export async function doStatus() {
 
     if (pmaInstalled && apacheOnline) {
       choices.push({
-        name: `${chalk.hex('#00d4aa')('○')}  ${chalk.bold('Open phpMyAdmin')} ${chalk.dim(`http://localhost:${PORTS.apache}/phpmyadmin/`)}`,
+        name: `${chalk.hex('#00d4aa')('○')}  ${chalk.bold('Open phpMyAdmin')} ${chalk.dim(`http://localhost:${httpPort}/phpmyadmin/`)}`,
         value: 'pma',
       });
     }
 
     if (apacheOnline) {
       choices.push({
-        name: `${chalk.green('○')}  ${chalk.bold('Open HTTP')}      ${chalk.dim(`http://localhost:${PORTS.apache}/`)}`,
+        name: `${chalk.green('○')}  ${chalk.bold('Open HTTP')}      ${chalk.dim(`http://localhost:${httpPort}/`)}`,
         value: 'http',
       });
       choices.push({
@@ -291,7 +298,7 @@ export async function doStatus() {
       });
 
       for (const h of hosts) {
-        if (h.port == PORTS.apache) continue;
+        if (h.port == httpPort) continue;
         choices.push(new inquirer.Separator());
         choices.push({
           name: `${chalk.hex('#5599ff')('○')}  ${chalk.bold(h.name)} HTTP  ${chalk.dim(`http://localhost:${h.port}/`)}`,
@@ -321,13 +328,13 @@ export async function doStatus() {
 
     switch (action) {
       case 'http':
-        openUrl(`http://localhost:${PORTS.apache}/`);
+        openUrl(`http://localhost:${httpPort}/`);
         break;
       case 'https':
         openUrl(`https://localhost:${PORTS.apacheSsl}/`);
         break;
       case 'pma':
-        openUrl(`http://localhost:${PORTS.apache}/phpmyadmin/`);
+        openUrl(`http://localhost:${httpPort}/phpmyadmin/`);
         break;
       case 'explorer':
         openFolder(hostsData.defaultRoot || PATHS.projects);
@@ -346,7 +353,7 @@ export async function doStatus() {
 }
 
 export function doPma() {
-  const url = `http://localhost:${PORTS.apache}/phpmyadmin/`;
+  const url = `http://localhost:${getDefaultPort()}/phpmyadmin/`;
   console.log(chalk.dim(`\n  Opening phpMyAdmin: ${chalk.underline(url)}\n`));
   openUrl(url);
 }

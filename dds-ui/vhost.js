@@ -1,10 +1,10 @@
 import { writeFileSync, existsSync, readFileSync } from 'fs';
 import path from 'path';
-import { getHosts } from './hosts.js';
+import { getHosts, editHost } from './hosts.js';
 import { PATHS, PORTS, toApachePath, ensureDir, isWindows } from './config.js';
 
 function existingPorts() {
-  const ports = new Set([PORTS.apache]);
+  const ports = new Set();
   const confFiles = [PATHS.apacheConf];
   
   for (const f of confFiles) {
@@ -17,6 +17,7 @@ function existingPorts() {
       }
     } catch {}
   }
+  if (ports.size === 0) ports.add(PORTS.apache);
   return ports;
 }
 
@@ -154,5 +155,22 @@ export function generateVhostConfig() {
 export function getDefaultPort() {
   const hosts = getHosts();
   const def = hosts.find(h => h.name === 'default');
-  return def ? def.port : PORTS.apache;
+  return def ? parseInt(def.port) : PORTS.apache;
+}
+
+export function updateApacheDefaultPort(newPort) {
+  const oldPort = getDefaultPort();
+  editHost('default', { port: newPort });
+
+  if (existsSync(PATHS.apacheConf)) {
+    let conf = readFileSync(PATHS.apacheConf, 'utf8');
+    for (const p of new Set([oldPort, PORTS.apache])) {
+      conf = conf.replace(new RegExp(`(^\\s*Listen\\s+)${p}(\\b)`, 'mi'), `$1${newPort}$2`);
+      conf = conf.replace(new RegExp(`(^\\s*ServerName\\s+localhost:)${p}(\\b)`, 'mi'), `$1${newPort}$2`);
+    }
+    writeFileSync(PATHS.apacheConf, conf, 'utf8');
+  }
+
+  generateVhostConfig();
+  return { oldPort, newPort };
 }

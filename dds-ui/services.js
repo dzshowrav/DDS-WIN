@@ -3,6 +3,8 @@ import net from 'net';
 import fs from 'fs';
 import path from 'path';
 import { isWindows, PATHS, PORTS, toApachePath, ensureDir } from './config.js';
+import { getDefaultPort, updateApacheDefaultPort } from './vhost.js';
+import { getHosts } from './hosts.js';
 
 // Check if a TCP port is actively listening
 export function isPortInUse(port, host = '127.0.0.1') {
@@ -64,11 +66,50 @@ export function killProcessByName(imageName) {
   }
 }
 
+// Check if a TCP port can be bound on Windows (catches EACCES excluded port ranges & EADDRINUSE)
+export function canBindPort(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', (err) => {
+      resolve({ ok: false, code: err.code || 'ERR_BIND', message: err.message });
+    });
+    server.listen({ port, host: '::', ipv6Only: false }, () => {
+      server.close(() => resolve({ ok: true }));
+    });
+  });
+}
+
+async function resolveBindableHttpPort(preferredPort) {
+  const check = await canBindPort(preferredPort);
+  if (check.ok) return { port: preferredPort, switchedFrom: null };
+
+  // If the port is already occupied by a running httpd.exe, let caller handle it
+  if (getApachePids().length > 0) return { port: preferredPort, switchedFrom: null };
+
+  const usedPorts = new Set(getHosts().map(h => parseInt(h.port)));
+  usedPorts.add(PORTS.apacheSsl);
+  usedPorts.add(PORTS.mysql);
+  usedPorts.add(PORTS.phpFcg);
+
+  const candidates = [8000, 8180, 8888, 8280, 8800, 8090, 9080, 8081, 8082, 8181, 8880];
+  for (const cand of candidates) {
+    if (usedPorts.has(cand)) continue;
+    const res = await canBindPort(cand);
+    if (res.ok) {
+      updateApacheDefaultPort(cand);
+      return { port: cand, switchedFrom: preferredPort, reason: check.code };
+    }
+  }
+
+  throw new Error(`Port ${preferredPort} is blocked (${check.code}) and no fallback HTTP port is available.`);
+}
+
 // ==========================================
 // Apache HTTP Server + PHP Module Service
 // ==========================================
 export async function isApacheRunning() {
-  const portUsed = await isPortInUse(PORTS.apache);
+  const portUsed = await isPortInUse(getDefaultPort());
   if (portUsed) return true;
   const pids = getProcessList(isWindows ? 'httpd.exe' : 'httpd');
   return pids.length > 0;
@@ -96,17 +137,35 @@ function tailFile(filePath, maxLines = 10) {
   }
 }
 
-function spawnDetached(bin, args) {
+function spawnDetached(bin, args, stderrLogPath = null) {
   let spawnErr = null;
   let exitCode = null;
+  let errFd = null;
+  let stdio = 'ignore';
+
+  if (stderrLogPath) {
+    try {
+      ensureDir(path.dirname(stderrLogPath));
+      errFd = fs.openSync(stderrLogPath, 'w');
+      stdio = ['ignore', 'ignore', errFd];
+    } catch {
+      stdio = 'ignore';
+    }
+  }
+
   const child = spawn(bin, args, {
     detached: true,
-    stdio: 'ignore',
+    stdio,
     windowsHide: true,
   });
   child.on('error', (err) => { spawnErr = err; });
   child.on('exit', (code) => { exitCode = code; });
   child.unref();
+
+  if (errFd !== null) {
+    try { fs.closeSync(errFd); } catch {}
+  }
+
   return {
     getError: () => spawnErr,
     getExitCode: () => exitCode,
@@ -124,9 +183,12 @@ function findLatestErrLog(dirPath) {
 }
 
 export async function startApache(ssl = false) {
-  if (await isApacheRunning()) return true;
+  if (await isApacheRunning()) return { ok: true, port: getDefaultPort(), switchedFrom: null };
 
   let tracker = null;
+  let portResolution = { port: getDefaultPort(), switchedFrom: null };
+  const startupLog = path.join(PATHS.logs, 'apache_startup.log');
+
   if (isWindows) {
     const apacheBin = PATHS.apacheBin;
     const apacheConf = PATHS.apacheConf;
@@ -134,6 +196,8 @@ export async function startApache(ssl = false) {
     if (!fs.existsSync(apacheBin)) {
       throw new Error(`Apache binary not found at "${apacheBin}". Please run setup.bat to install.`);
     }
+
+    portResolution = await resolveBindableHttpPort(getDefaultPort());
 
     // Test config syntax first
     try {
@@ -151,7 +215,7 @@ export async function startApache(ssl = false) {
       throw new Error(`Apache configuration error: ${msg}${vcHint}`);
     }
 
-    tracker = spawnDetached(apacheBin, ['-f', apacheConf]);
+    tracker = spawnDetached(apacheBin, ['-f', apacheConf], startupLog);
   } else {
     try {
       execSync('apachectl start 2>/dev/null', { stdio: 'ignore' });
@@ -167,13 +231,15 @@ export async function startApache(ssl = false) {
       const e = tracker.getError();
       throw new Error(`Failed to launch Apache (${e.code || 'spawn error'}): ${e.message}`);
     }
-    if (await isApacheRunning()) return true;
+    if (await isApacheRunning()) return { ok: true, ...portResolution };
     if (tracker && tracker.getExitCode() !== null) break;
   }
 
-  const logTail = tailFile(path.join(PATHS.logs, 'apache_error.log'), 8);
-  const detail = logTail ? `\n\nApache error log:\n${logTail}` : '';
-  throw new Error(`Apache failed to start (port ${PORTS.apache} may be in use or VC++ Redistributable missing).${detail}`);
+  const startupTail = tailFile(startupLog, 8);
+  const errLogTail = tailFile(path.join(PATHS.logs, 'apache_error.log'), 8);
+  const combinedLog = startupTail || errLogTail;
+  const detail = combinedLog ? `\n\nApache error:\n${combinedLog}` : '';
+  throw new Error(`Apache failed to start on port ${portResolution.port}.${detail}`);
 }
 
 export async function stopApache() {
