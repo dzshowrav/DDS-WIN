@@ -113,21 +113,30 @@ export const PATHS = {
   mysqlBin: isWindows
     ? findExecutable([
         path.join(DDS_ROOT, 'Services/mysql/bin/mysqld.exe'),
-        'C:/DDS/Services/mysql/bin/mysqld.exe'
+        path.join(DDS_ROOT, 'Services/mysql/bin/mariadbd.exe'),
+        'C:/DDS/Services/mysql/bin/mysqld.exe',
+        'C:/DDS/Services/mysql/bin/mariadbd.exe'
       ], 'C:/DDS/Services/mysql/bin/mysqld.exe')
     : 'mariadbd-safe',
   mysqlAdminBin: isWindows
     ? findExecutable([
         path.join(DDS_ROOT, 'Services/mysql/bin/mysqladmin.exe'),
-        'C:/DDS/Services/mysql/bin/mysqladmin.exe'
+        path.join(DDS_ROOT, 'Services/mysql/bin/mariadb-admin.exe'),
+        'C:/DDS/Services/mysql/bin/mysqladmin.exe',
+        'C:/DDS/Services/mysql/bin/mariadb-admin.exe'
       ], 'C:/DDS/Services/mysql/bin/mysqladmin.exe')
     : 'mysqladmin',
   mysqlCliBin: isWindows
     ? findExecutable([
         path.join(DDS_ROOT, 'Services/mysql/bin/mysql.exe'),
-        'C:/DDS/Services/mysql/bin/mysql.exe'
+        path.join(DDS_ROOT, 'Services/mysql/bin/mariadb.exe'),
+        'C:/DDS/Services/mysql/bin/mysql.exe',
+        'C:/DDS/Services/mysql/bin/mariadb.exe'
       ], 'C:/DDS/Services/mysql/bin/mysql.exe')
     : 'mariadb',
+  mysqlDataDir: isWindows
+    ? path.join(DDS_ROOT, 'Services/mysql/data')
+    : '/data/data/com.termux/files/usr/var/lib/mysql',
   mysqlIni: isWindows
     ? path.join(DDS_ROOT, 'Services/mysql/my.ini')
     : '/data/data/com.termux/files/usr/etc/my.cnf.d/dds-server.cnf',

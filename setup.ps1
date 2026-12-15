@@ -192,7 +192,24 @@ if (Test-Path $DdsUiDir) {
 # --- Step 3: Verify & Install Core Server Components ---
 Write-Host "[3/6] Verifying Web Server and Database Stack..." -ForegroundColor Cyan
 
-# 1. Apache 2.4.68
+# 0. Visual C++ 2015-2026 Redistributable (required by Apache VS18 & PHP)
+$vcKey = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" -ErrorAction SilentlyContinue
+$needsVcRedist = ($null -eq $vcKey) -or (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) -or (($vcKey.Major -eq 14) -and ($vcKey.Minor -lt 50))
+if ($needsVcRedist) {
+    Write-Host "      [..] Checking Visual C++ x64 Redistributable..." -ForegroundColor Cyan
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        try {
+            winget install --id Microsoft.VCRedist.2015+.x64 --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>$null | Out-Null
+            Write-Host "      [OK] Visual C++ x64 Redistributable updated." -ForegroundColor Green
+        } catch {
+            Write-Host "      [!] Note: Install latest VC++ x64 Redistributable from https://aka.ms/vs/17/release/vc_redist.x64.exe" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "      [!] Note: Visual C++ x64 Redistributable (14.50+) recommended: https://aka.ms/vs/17/release/vc_redist.x64.exe" -ForegroundColor Yellow
+    }
+}
+
+# 1. Apache 2.4
 if (-not (Test-Path "$ServicesDir\apache\bin\httpd.exe")) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         try {

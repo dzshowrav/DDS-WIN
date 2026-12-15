@@ -1,4 +1,4 @@
-import { execSync, spawn } from 'child_process';
+import { execSync, execFileSync, spawn } from 'child_process';
 import net from 'net';
 import fs from 'fs';
 import path from 'path';
@@ -86,31 +86,68 @@ export function getPhpPids() {
   return getApachePids();
 }
 
+function tailFile(filePath, maxLines = 10) {
+  try {
+    if (!fs.existsSync(filePath)) return '';
+    const lines = fs.readFileSync(filePath, 'utf8').trim().split(/\r?\n/);
+    return lines.slice(-maxLines).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+function spawnDetached(bin, args) {
+  let spawnErr = null;
+  let exitCode = null;
+  const child = spawn(bin, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.on('error', (err) => { spawnErr = err; });
+  child.on('exit', (code) => { exitCode = code; });
+  child.unref();
+  return {
+    getError: () => spawnErr,
+    getExitCode: () => exitCode,
+  };
+}
+
+function findLatestErrLog(dirPath) {
+  try {
+    if (!fs.existsSync(dirPath)) return '';
+    const errFile = fs.readdirSync(dirPath).find((f) => f.endsWith('.err'));
+    return errFile ? tailFile(path.join(dirPath, errFile), 10) : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function startApache(ssl = false) {
   if (await isApacheRunning()) return true;
 
+  let tracker = null;
   if (isWindows) {
     const apacheBin = PATHS.apacheBin;
     const apacheConf = PATHS.apacheConf;
-    
+
     if (!fs.existsSync(apacheBin)) {
       throw new Error(`Apache binary not found at "${apacheBin}". Please run setup.bat to install.`);
     }
 
     // Test config syntax first
     try {
-      execSync(`"${apacheBin}" -t -f "${apacheConf}"`, { stdio: 'pipe' });
+      execFileSync(apacheBin, ['-t', '-f', apacheConf], { stdio: 'pipe' });
     } catch (err) {
-      const msg = (err.stderr || err.stdout || err.message || '').toString();
-      throw new Error(`Apache configuration error: ${msg.trim()}`);
+      const msg = (err.stderr || err.stdout || err.message || '').toString().trim();
+      if (err.code === 'EACCES' || err.code === 'EPERM' || /Application Control/i.test(msg)) {
+        throw new Error(`Windows blocked Apache ("${apacheBin}"). Check Smart App Control / Application Control policy.`);
+      }
+      const vcHint = !msg ? ' Missing Visual C++ 2017-2026 (x64) Redistributable or blocked DLL.' : '';
+      throw new Error(`Apache configuration error: ${msg}${vcHint}`);
     }
 
-    const child = spawn(apacheBin, ['-f', apacheConf], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
+    tracker = spawnDetached(apacheBin, ['-f', apacheConf]);
   } else {
     try {
       execSync('apachectl start 2>/dev/null', { stdio: 'ignore' });
@@ -122,9 +159,17 @@ export async function startApache(ssl = false) {
   // Poll until active
   for (let i = 0; i < 15; i++) {
     await new Promise(r => setTimeout(r, 400));
+    if (tracker?.getError()) {
+      const e = tracker.getError();
+      throw new Error(`Failed to launch Apache (${e.code || 'spawn error'}): ${e.message}`);
+    }
     if (await isApacheRunning()) return true;
+    if (tracker && tracker.getExitCode() !== null) break;
   }
-  return false;
+
+  const logTail = tailFile(path.join(PATHS.logs, 'apache_error.log'), 8);
+  const detail = logTail ? `\n\nApache error log:\n${logTail}` : '';
+  throw new Error(`Apache failed to start (port ${PORTS.apache} may be in use or VC++ Redistributable missing).${detail}`);
 }
 
 export async function stopApache() {
@@ -169,22 +214,39 @@ export function getMysqlPids() {
   return list;
 }
 
+function ensureMariaDbInitialized(mysqlBin) {
+  const dataDir = PATHS.mysqlDataDir;
+  if (!dataDir || fs.existsSync(path.join(dataDir, 'mysql'))) return;
+
+  ensureDir(dataDir);
+  const binDir = path.dirname(mysqlBin);
+  const initBin = ['mariadb-install-db.exe', 'mysql_install_db.exe']
+    .map((name) => path.join(binDir, name))
+    .find((p) => fs.existsSync(p));
+
+  if (!initBin) return;
+
+  try {
+    execFileSync(initBin, [`--datadir=${dataDir}`], { stdio: 'pipe' });
+  } catch (err) {
+    const msg = (err.stderr || err.stdout || err.message || '').toString().trim();
+    throw new Error(`MariaDB system tables initialization failed ("${initBin}"): ${msg || err.code}`);
+  }
+}
+
 export async function startMysql() {
   if (await isMysqlRunning()) return true;
 
+  let tracker = null;
   if (isWindows) {
     const mysqlBin = PATHS.mysqlBin;
     const mysqlIni = PATHS.mysqlIni;
     if (!fs.existsSync(mysqlBin)) {
       throw new Error(`MariaDB binary not found at "${mysqlBin}". Please run setup.bat to install.`);
     }
+    ensureMariaDbInitialized(mysqlBin);
     const args = fs.existsSync(mysqlIni) ? [`--defaults-file=${mysqlIni}`] : [];
-    const child = spawn(mysqlBin, args, {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
+    tracker = spawnDetached(mysqlBin, args);
   } else {
     try {
       execSync(`mariadbd-safe --pid-file="${PATHS.mysqlPidFile}" &`, { stdio: 'ignore' });
@@ -194,7 +256,17 @@ export async function startMysql() {
   // Poll until active
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 500));
+    if (tracker?.getError()) {
+      const e = tracker.getError();
+      throw new Error(`Failed to launch MariaDB (${e.code || 'spawn error'}): ${e.message}`);
+    }
     if (await isMysqlRunning()) return true;
+    if (tracker && tracker.getExitCode() !== null) break;
+  }
+
+  const errTail = findLatestErrLog(PATHS.mysqlDataDir);
+  if (errTail) {
+    throw new Error(`MariaDB failed to start:\n${errTail}`);
   }
   return false;
 }

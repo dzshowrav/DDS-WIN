@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import chalk from 'chalk';
+import inquirer from 'inquirer';
 import { renderLogo, renderBadgeSync } from './logo.js';
 import { showMenu } from './menu.js';
 import {
@@ -49,23 +50,37 @@ async function main() {
     console.log();
 
     const action = await showMenu();
+    let shouldPause = false;
 
-    switch (action) {
-      case 'start':     await doStart(false); break;
-      case 'start-ssl': await doStart(true); break;
-      case 'stop':      await doStop(); break;
-      case 'restart':   await doRestart(); break;
-      case 'status':    await doStatus(); break;
-      case 'hosts':     await doHostManager(); break;
-      case 'root':      await doRoot(); break;
-      case 'pma':       doPma(); break;
-      case 'explorer':  doExplorer(); break;
-      case 'update':    doUpdate(); break;
-      case 'uninstall': await doUninstall(); break;
-      case 'exit':
-        running = false;
-        console.log(chalk.dim('\n  Goodbye!\n'));
-        break;
+    try {
+      switch (action) {
+        case 'start':     await doStart(false); shouldPause = true; break;
+        case 'start-ssl': await doStart(true); shouldPause = true; break;
+        case 'stop':      await doStop(); shouldPause = true; break;
+        case 'restart':   await doRestart(); shouldPause = true; break;
+        case 'status':    await doStatus(); break;
+        case 'hosts':     await doHostManager(); break;
+        case 'root':      await doRoot(); shouldPause = true; break;
+        case 'pma':       doPma(); break;
+        case 'explorer':  doExplorer(); break;
+        case 'update':    doUpdate(); shouldPause = true; break;
+        case 'uninstall': await doUninstall(); break;
+        case 'exit':
+          running = false;
+          console.log(chalk.dim('\n  Goodbye!\n'));
+          break;
+      }
+    } catch (err) {
+      console.error(chalk.red('\n  ERROR: ') + (err?.message || err));
+      shouldPause = true;
+    }
+
+    if (running && shouldPause) {
+      await inquirer.prompt([{
+        type: 'input',
+        name: 'continue',
+        message: chalk.dim('Press Enter to return to menu...'),
+      }]);
     }
   }
 }
