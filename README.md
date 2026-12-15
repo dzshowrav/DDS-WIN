@@ -1,79 +1,80 @@
-# DDS (Dev Server Stack) for Windows & Android
+<div align="center">
 
-[![GitHub License](https://img.shields.io/github/license/dzshowrav/DZDEV-SERVER-dds?label=License)](https://github.com/dzshowrav/DZDEV-SERVER-dds/blob/main/LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20%7C%20Termux-blue.svg)](https://github.com/dzshowrav/DDS-WIN)
-[![PHP](https://img.shields.io/badge/PHP-8.5%20(Latest%20Stable)-8892BF.svg)](https://windows.php.net/)
-[![Apache](https://img.shields.io/badge/Apache-2.4.68%20(Win64)-red.svg)](https://www.apachelounge.com/)
-[![MariaDB](https://img.shields.io/badge/MariaDB-10.11%20%2F%20MySQL-003545.svg)](https://mariadb.org/)
-[![phpMyAdmin](https://img.shields.io/badge/phpMyAdmin-5.2.3-orange.svg)](https://www.phpmyadmin.net/)
+<img src="assets/logo.png" alt="DDS Logo" width="160" />
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/dzshowrav/DDS-WIN/main/assets/logo.png" alt="DDS Brand Logo" width="200">
-</p>
+# DDS — Dev Server Stack
 
-**DDS** is a modern, lightweight, visual CLI-based local web development stack for **Windows (CMD, PowerShell, Windows Terminal)** and **Android (Termux)**. It provides a complete WAMP/LAMP-like environment featuring **Apache 2.4**, **MariaDB 10.11 / MySQL**, **PHP 8.5 (Latest Stable NTS)**, **phpMyAdmin 5.2.3**, and an interactive animated terminal dashboard.
+**A lightweight, visual CLI-driven local web development stack for Windows & Termux.**  
+Apache 2.4 · MariaDB 10.11 · PHP 8.5 · phpMyAdmin 5.2.3 · Composer · Interactive Node.js TUI
 
----
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Termux-0078D6.svg)](https://github.com/dzshowrav/DDS-WIN)
+[![Apache](https://img.shields.io/badge/Apache-2.4%20(Win64)-D22128.svg)](https://www.apachelounge.com/)
+[![MariaDB](https://img.shields.io/badge/MariaDB-10.11%20LTS-003545.svg)](https://mariadb.org/)
+[![PHP](https://img.shields.io/badge/PHP-8.5%20NTS-777BB4.svg)](https://windows.php.net/)
+[![phpMyAdmin](https://img.shields.io/badge/phpMyAdmin-5.2.3-F89C0E.svg)](https://www.phpmyadmin.net/)
 
-## ⚡ Easy Installation Methods
+[Quick Install](#-installation) · [CLI Reference](#-cli-commands) · [Virtual Hosts](#-virtual-hosts) · [Database & phpMyAdmin](#%EF%B8%8F-database--phpmyadmin) · [Troubleshooting](#%EF%B8%8F-troubleshooting)
 
-Choose any of the following options:
-
-### 🌟 Option 1: 1-Click Batch Installer (`.bat` / Recommended)
-1. Clone or download the repository ZIP.
-2. Double-click **`setup.bat`** (or **`install.bat`**).
-3. Everything (Node.js, Apache 2.4, MariaDB 10.11, PHP 8.5, phpMyAdmin 5.2.3) is downloaded, configured, and a Desktop shortcut is created automatically!
+</div>
 
 ---
 
-### 💻 Option 2: 1-Line PowerShell Web Installer
-Open **PowerShell** and paste:
+## Overview
+
+**DDS** gives you a zero-bloat local WAMP/LAMP environment controlled through an animated interactive terminal menu or direct CLI subcommands. Run `setup.bat` (or the one-line PowerShell installer) once, and DDS provisions Apache, MariaDB, PHP, phpMyAdmin, Composer, and User `PATH` entries automatically under `C:\DDS`.
+
+---
+
+## ✨ Key Features
+
+- **Interactive Visual CLI (`dds-ui`)** — Arrow-key terminal dashboard with live service health indicators (`Apache`, `MariaDB`, `PHP`).
+- **Dynamic Stack Provisioning** — Automatically resolves and verifies the latest **Apache 2.4 (Win64)**, **PHP 8.5 NTS**, **MariaDB 10.11**, **phpMyAdmin 5.2.3**, **Composer**, and **MinGit** builds.
+- **Smart Framework Docroot Detection** — Virtual hosts automatically resolve `public/`, `public_html/`, `web/`, `htdocs/`, or `www/` when an `index.php` / `index.html` entrypoint exists (Laravel, Symfony, etc.).
+- **Pre-Configured PHP 8.5 Extensions** — Ready out of the box with `mysqli`, `pdo_mysql`, `pdo_sqlite`, `sqlite3`, `mbstring`, `curl`, `gd`, `zip`, `openssl`, `fileinfo`, and `Zend OPcache`.
+- **Zero-Config phpMyAdmin** — Mounted at `/phpmyadmin/` with local passwordless `root` access for rapid development.
+- **Built-in HTTPS / SSL** — Start on port `8443` alongside HTTP `:8080` via `dds start-ssl`.
+- **Global CLI & Cross-Shell Support** — Works natively across **CMD**, **PowerShell**, **Windows Terminal**, and **Git Bash / Termux**.
+
+---
+
+## ⚡ Installation
+
+### Option 1 — One-Line PowerShell Web Installer (Recommended)
+
+Open **PowerShell** and run:
+
 ```powershell
 irm https://raw.githubusercontent.com/dzshowrav/DDS-WIN/main/install.ps1 | iex
 ```
 
----
+Downloads the repository to `C:\DDS\App`, runs full stack setup, registers `PATH`, and creates a **DDS Server Control** Desktop shortcut.
 
-### 🐙 Option 3: Standard Git Clone & CLI Setup
+### Option 2 — Clone & Run 1-Click Batch Installer
+
 ```cmd
 git clone https://github.com/dzshowrav/DDS-WIN.git dds
 cd dds
 setup.bat
 ```
 
-*Then simply type `dds` in any terminal window to launch!*
+*(You can also double-click `setup.bat` or `install.bat` directly from Windows Explorer.)*
 
----
+### Windows Shortcuts Reference
 
-## 📂 Windows `.bat` / `.cmd` Shortcuts Reference
-
-| Batch File | How to Use | Purpose |
+| File | Usage | Purpose |
 |---|---|---|
-| **`setup.bat`** | Double-Click | 1-Click automated full stack installation and environment setup |
-| **`install.bat`** | Double-Click | Standalone web downloader and installer |
-| **`dds.bat`** / **`dds.cmd`** | Double-Click | Launch interactive visual CLI dashboard |
-| **`uninstall.bat`** | Double-Click | 100% clean, deep uninstaller (removes services, binaries, and PATH) |
-| **`update.bat`** | Double-Click | Pull latest GitHub updates and reload Apache virtual hosts |
+| `setup.bat` | Double-click / CLI | Full automated stack download, config sync, and `PATH` setup |
+| `install.bat` / `install.cmd` | Double-click / CLI | Standalone web installer into `C:\DDS\App` |
+| `dds.bat` / `dds.cmd` | Double-click / CLI | Launch the interactive DDS terminal dashboard |
+| `update.bat` | Double-click / CLI | Pull latest updates, refresh `dds-ui` deps, and regenerate vhosts |
+| `uninstall.bat` | Double-click / CLI | Stop services, clean User `PATH`, and remove `C:\DDS\Services` |
 
 ---
 
-## ✨ Features
+## 🖥️ Visual Terminal Dashboard
 
-- **Interactive Visual CLI** — Full-screen terminal dashboard with real-time animated service badges (no need to memorize commands).
-- **Apache HTTP Server 2.4** — High-performance web server listening on port `8080` (HTTP) and `8443` (HTTPS / SSL).
-- **MariaDB 10.11 / MySQL** — Fast SQL database on port `3306` with root access configured out of the box.
-- **PHP 8.5 (Latest Stable)** — Pre-configured with `mysqli`, `pdo_mysql`, `mbstring`, `curl`, `gd`, `zip`, `openssl`, `fileinfo`, `sqlite3`, and `Zend OPcache`.
-- **phpMyAdmin 5.2.3** — Web-based database management interface pre-configured at `/phpmyadmin/` with passwordless local login.
-- **Virtual Host Manager** — Interactively add, edit, and delete multiple websites with custom ports and document roots.
-- **PHP Info Endpoint** — Built-in diagnostics at `/phpinfo/` and `/phpinfo.php`.
-- **Cross-Shell Support** — Native support for **CMD**, **PowerShell**, **Windows Terminal**, and **Git Bash**.
-- **Persistent JSON Config** — Configuration saved in `hosts.json`.
-
----
-
-## 🖥️ Visual CLI Interface
-
-Running `dds` without arguments opens the full interactive visual terminal:
+Run `dds` with no arguments to launch the interactive menu:
 
 ```text
 ██████╗ ██████╗ ███████╗
@@ -100,131 +101,111 @@ Running `dds` without arguments opens the full interactive visual terminal:
     Exit
 ```
 
-*Navigate with arrow keys and press Enter to select.*
+<details>
+<summary>Preview Screenshots (Desktop & Mobile/Termux)</summary>
+
+<p align="center">
+  <img src="assets/screenshot.jpg" alt="DDS CLI Screenshot" width="600" />
+</p>
+
+</details>
 
 ---
 
-## 📖 CLI Commands Reference
+## 📖 CLI Commands
 
-You can use the interactive menu or run direct subcommands from any directory:
+Run direct subcommands from any terminal directory:
 
-| Command | Description |
-|---|---|
-| `dds` | Open interactive visual dashboard |
-| `dds start` | Start all services (Apache on :8080, MariaDB on :3306, PHP 8.5) |
-| `dds start-ssl` | Start with HTTPS SSL enabled (:8443) |
-| `dds stop` | Gracefully stop all running services |
-| `dds restart` | Gracefully restart all services |
-| `dds status` | Display live status dashboard and quick browser links |
-| `dds hosts` | Open interactive Virtual Host Manager |
-| `dds root [path]` | Change the default document root path |
-| `dds pma` | Directly open phpMyAdmin in your default browser |
-| `dds open` | Open the current document root in Windows File Explorer |
-| `dds update` | Update DDS configurations and dependencies |
-| `dds uninstall` | 100% clean uninstallation (stops processes, removes files & PATH) |
-| `dds help` | Display command help |
+| Command | Alias | Description |
+|---|---|---|
+| `dds` | — | Open interactive visual menu |
+| `dds start` | — | Start Apache (`:8080`), MariaDB (`:3306`), and PHP FastCGI |
+| `dds start-ssl` | `dds ssl` | Start stack with HTTPS SSL enabled (`:8443`) |
+| `dds stop` | — | Gracefully stop all running services |
+| `dds restart` | — | Restart all running services |
+| `dds status` | — | Display live service status, PIDs, and local URLs |
+| `dds hosts` | `dds vhosts` | Open interactive Virtual Host Manager |
+| `dds gen-vhosts` | `dds vhosts-gen` | Regenerate `httpd-vhosts.conf` from `hosts.json` |
+| `dds root [path]` | — | Change the default document root directory |
+| `dds pma` | `dds db` | Open phpMyAdmin in your default browser |
+| `dds open` | `dds explore` / `folder` | Open the active document root in File Explorer |
+| `dds update` | — | Pull updates and refresh configurations |
+| `dds uninstall` | — | Cleanly remove DDS services, logs, and `PATH` entries |
+| `dds help` | `dds -h` | Print CLI usage summary |
 
 ---
 
 ## 🌐 Virtual Hosts
 
-DDS allows hosting multiple independent websites simultaneously on custom ports.
+DDS stores site definitions in `hosts.json` and automatically generates Apache virtual hosts (`*.localhost` + custom ports).
 
-### Managing Hosts via CLI:
 ```cmd
 dds hosts
 ```
-Options available:
-- **Create Host**: Specify site name, custom port (e.g. `8082`), and directory path (e.g. `C:/DDS/Projects/mysite`).
-- **Edit Host**: Modify port or document root.
-- **Delete Host**: Remove virtual host configuration.
 
-Apache automatically reloads without interrupting active connections whenever changes are made.
+- **Create Host** — Define site name (mapped to `<name>.localhost`), port (e.g., `8082`), and project path (e.g., `C:/DDS/Projects/myapp`).
+- **Auto Public Root** — If your project contains `public/`, `public_html/`, `web/`, `htdocs/`, or `www/` with an `index.php` or `index.html`, DDS points Apache `DocumentRoot` there automatically.
+- **Edit / Delete** — Update ports or paths anytime; Apache vhosts regenerate cleanly.
 
 ---
 
 ## 🗄️ Database & phpMyAdmin
 
-- **phpMyAdmin URL**: `http://localhost:8080/phpmyadmin/`
-- **Database Server**: `127.0.0.1:3306`
-- **User**: `root`
-- **Password**: *(empty / no password needed by default)*
+| Setting | Value |
+|---|---|
+| **phpMyAdmin URL** | `http://localhost:8080/phpmyadmin/` |
+| **Diagnostics (PHP Info)** | `http://localhost:8080/phpinfo/` |
+| **Host & Port** | `127.0.0.1:3306` |
+| **Username** | `root` |
+| **Password** | *(empty — passwordless local access)* |
 
-### Connecting from PHP:
+### Quick PHP `mysqli` Connection Check
+
 ```php
 <?php
 $conn = new mysqli('127.0.0.1', 'root', '', 'test_db');
 if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+    die('Connection failed: ' . $conn->connect_error);
 }
-echo "Connected successfully to MariaDB / MySQL!";
-?>
+echo 'Connected to MariaDB successfully!';
 ```
 
 ---
 
-## 🗑️ Complete Uninstallation
+## 📁 Project Structure
 
-To completely remove DDS and all its installed runtime binaries, services, caches, and Windows PATH entries:
-
-1. **Via CLI**:
-   ```cmd
-   dds uninstall
-   ```
-2. **Via Batch File**:
-   Double-click **`uninstall.bat`** in the DDS folder.
-
-The uninstaller will:
-- Terminate all running Apache, MariaDB, and PHP processes.
-- Clean and restore the Windows User `PATH` environment variable.
-- Delete `C:\DDS\Services`, `C:\DDS\Logs`, `C:\DDS\Certificates`, and `C:\DDS\tmp`.
-- Ask if you want to wipe or preserve your website files in `C:\DDS\Projects`.
-
----
-
-## 📁 Directory Structure
-
-```
-DDS/
-├── assets/         # Brand logos & multi-res ICO files
-├── dds.cmd         # CMD launcher wrapper
-├── dds.bat         # Batch launcher wrapper
-├── dds.ps1         # PowerShell launcher
-├── dds             # Universal bash launcher (Git Bash / Linux / Termux)
-├── setup.bat       # Windows 1-Click CMD / Explorer installer
-├── setup.ps1       # Windows automated PowerShell installer
-├── install.bat     # Windows easy batch installer
-├── install.cmd     # Windows easy cmd installer
-├── install.ps1     # Windows 1-line PowerShell web installer
-├── update.bat      # Windows CMD updater
-├── update.ps1      # Windows PowerShell updater
-├── uninstall.bat   # Windows 1-Click clean uninstaller
-├── uninstall.ps1   # Windows automated PowerShell uninstaller
-├── httpd.conf      # Master Apache configuration template
-├── config.inc.php  # phpMyAdmin configuration template
-├── hosts.json      # Virtual host definition storage
-├── dds-ui/         # Interactive Node.js CLI engine
-│   ├── index.js    # Entry point & argument parser
-│   ├── menu.js     # Inquirer interactive main menu
-│   ├── logo.js     # ASCII banner & live pulse badge
-│   ├── commands.js # All command implementations
-│   ├── services.js # Process management & TCP health checks
-│   ├── hosts.js    # Virtual host CRUD layer
-│   ├── vhost.js    # Apache vhosts config generator
-│   └── config.js   # Cross-platform path resolver
-└── Projects/       # Default web root (htdocs)
+```text
+DDS-WIN/
+├── assets/             # Brand logo, desktop icon (.ico), and screenshots
+├── dds-ui/             # Interactive Node.js CLI engine (ESM)
+│   ├── index.js        # CLI entry point & command router
+│   ├── menu.js         # Inquirer interactive menu
+│   ├── logo.js         # ASCII banner & animated status badge
+│   ├── commands.js     # Service, root, browser, and host actions
+│   ├── services.js     # Apache/MariaDB process control & TCP probes
+│   ├── hosts.js        # hosts.json CRUD helpers
+│   ├── vhost.js        # Apache virtual host generator & public-dir resolver
+│   └── config.js       # Cross-platform path & binary resolver
+├── setup.bat / .ps1    # Full environment & runtime installer
+├── install.bat / .ps1  # Standalone GitHub web installer
+├── update.bat / .ps1   # Updater & vhost sync script
+├── uninstall.bat / .ps1# Deep uninstaller
+├── dds.bat / .cmd / .ps1 / dds  # Cross-shell launchers
+├── httpd.conf          # Master Apache 2.4 template
+├── config.inc.php      # Master phpMyAdmin 5.2.3 config
+└── hosts.json          # Persistent virtual hosts config
 ```
 
 ---
 
-## 🔒 HTTPS / SSL Support
+## 🗑️ Uninstallation
 
-Start DDS with SSL enabled:
-```cmd
-dds start-ssl
-```
-- **HTTP**: `http://localhost:8080/`
-- **HTTPS**: `https://localhost:8443/`
+Run `dds uninstall` in your terminal or double-click `uninstall.bat`:
+
+- Stops all running Apache (`httpd.exe`), MariaDB (`mysqld.exe`), and PHP processes.
+- Cleans DDS entries from your Windows User `PATH`.
+- Removes `C:\DDS\Services`, `C:\DDS\Logs`, `C:\DDS\Certificates`, and `C:\DDS\tmp`.
+- Prompts before touching your project files in `C:\DDS\Projects`.
 
 ---
 
@@ -232,13 +213,14 @@ dds start-ssl
 
 | Issue | Resolution |
 |---|---|
-| `dds` not recognized in new terminal | Re-open your terminal window so the updated User `PATH` takes effect, or run `setup.bat`. |
-| Port 8080 or 3306 is in use | Stop any other local servers (e.g. IIS, old XAMPP) or create a custom host with a different port via `dds hosts`. |
-| Execution Policy error in PowerShell | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` or use `dds.cmd` / `dds.bat`. |
-| phpMyAdmin shows session error | Run `dds restart` to ensure `C:\DDS\tmp` is active. |
+| `dds` not recognized in terminal | Open a new terminal window so updated User `PATH` loads, or re-run `setup.bat`. |
+| Port `8080` or `3306` already in use | Stop conflicting local services (IIS, XAMPP, WAMP) or assign a custom port via `dds hosts`. |
+| PowerShell Execution Policy error | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` or launch via `dds.cmd` / `setup.bat`. |
+| Windows Application Control blocks `.exe` | Smart App Control / WDAC may block unsigned binaries under `C:\DDS\Services`. Allowlist `C:\DDS\Services` in your Application Control policy or use signed binaries. |
+| phpMyAdmin session error | Run `dds restart` to verify `C:\DDS\tmp` exists and is writable. |
 
 ---
 
 ## 📄 License
 
-DDS is licensed under the [GNU General Public License v3.0](LICENSE).
+Licensed under the [GNU General Public License v3.0](LICENSE).

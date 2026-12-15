@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "path": "~/.gemini/config/skills",
+      "include_only": [
+        "nodejs-development",
+        "javascript-pro",
+        "php-development",
+        "php-best-practices",
+        "php-modern",
+        "php-guide",
+        "mysql-best-practices",
+        "review-php",
+        "summarize-composer-json",
+        "project-docs",
+        "spatie-version-control"
+      ]
+    }
+  ]
+}

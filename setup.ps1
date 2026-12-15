@@ -15,6 +15,10 @@ $DdsBase = "C:\DDS"
 $ServicesDir = "$DdsBase\Services"
 $TmpDir = "$DdsBase\tmp"
 
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+
 # Create core directory tree
 New-Item -ItemType Directory -Force -Path $DdsBase | Out-Null
 New-Item -ItemType Directory -Force -Path $ServicesDir | Out-Null
@@ -29,6 +33,71 @@ New-Item -ItemType Directory -Force -Path "$ServicesDir\mysql\data" | Out-Null
 New-Item -ItemType Directory -Force -Path "$ServicesDir\web\phpmyadmin" | Out-Null
 New-Item -ItemType Directory -Force -Path "$ServicesDir\web\phpinfo" | Out-Null
 
+# --- Helper: Validate ZIP Signature (PK Header) ---
+function Test-ValidZipFile($filePath) {
+    if (-not (Test-Path $filePath)) { return $false }
+    $fileInfo = Get-Item $filePath -ErrorAction SilentlyContinue
+    if (($null -eq $fileInfo) -or ($fileInfo.Length -lt 10240)) { return $false }
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($filePath)
+        $b1 = $stream.ReadByte()
+        $b2 = $stream.ReadByte()
+        return (($b1 -eq 0x50) -and ($b2 -eq 0x4B))
+    } catch {
+        return $false
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}
+
+# --- Helper: Dynamic Package URL Resolvers ---
+function Resolve-ApacheUrl {
+    $fallback = "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip"
+    try {
+        $resp = Invoke-WebRequest -Uri "https://www.apachelounge.com/download/" -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -UseBasicParsing -TimeoutSec 15
+        $match = [regex]::Match($resp.Content, 'href=["'']([^"'']*httpd-2\.4\.[^"'']*Win64[^"'']*\.zip)["'']')
+        if ($match.Success) {
+            $rel = $match.Groups[1].Value
+            if ($rel -match '^https?://') { return $rel }
+            return "https://www.apachelounge.com$rel"
+        }
+    } catch {}
+    return $fallback
+}
+
+function Resolve-PhpUrl {
+    $fallback = "https://windows.php.net/downloads/releases/php-8.5.13-nts-Win32-vs17-x64.zip"
+    try {
+        $releases = Invoke-RestMethod -Uri "https://windows.php.net/downloads/releases/releases.json" -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -TimeoutSec 15
+        $branch = $releases."8.5"
+        if ($null -ne $branch) {
+            foreach ($key in @("nts-vs18-x64", "nts-vs17-x64")) {
+                $entry = $branch.$key
+                if (($null -ne $entry) -and ($null -ne $entry.zip) -and $entry.zip.path) {
+                    return "https://windows.php.net/downloads/releases/$($entry.zip.path)"
+                }
+            }
+        }
+    } catch {}
+    return $fallback
+}
+
+function Resolve-MariaDbUrl {
+    $fallback = "https://downloads.mariadb.com/MariaDB/mariadb-10.11.8/winx64-packages/mariadb-10.11.8-winx64.zip"
+    try {
+        $data = Invoke-RestMethod -Uri "https://downloads.mariadb.org/rest-api/mariadb/10.11/" -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -TimeoutSec 15
+        $latestProp = $data.releases.PSObject.Properties | Select-Object -First 1
+        if ($null -ne $latestProp) {
+            $winZip = $latestProp.Value.files | Where-Object { $_.file_name -match 'winx64\.zip$' } | Select-Object -First 1
+            if (($null -ne $winZip) -and $winZip.file_download_url) {
+                return ($winZip.file_download_url -replace '^http://', 'https://')
+            }
+        }
+    } catch {}
+    return $fallback
+}
+
 # --- Helper: Safe Zip Downloader & Extractor ---
 function Install-ZipPackage($pkgName, $pkgUrl, $targetPath, $checkFile = $null, $subFolder = $null) {
     if ($checkFile -and (Test-Path "$targetPath\$checkFile")) {
@@ -42,7 +111,15 @@ function Install-ZipPackage($pkgName, $pkgUrl, $targetPath, $checkFile = $null, 
     
     try {
         New-Item -ItemType Directory -Force -Path $targetPath | Out-Null
+        if (Test-Path $tempExtract) {
+            Remove-Item -Path $tempExtract -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Invoke-WebRequest -Uri $pkgUrl -OutFile $zipFile -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -UseBasicParsing
+        if (-not (Test-ValidZipFile $zipFile)) {
+            Remove-Item -Path $zipFile -Force -ErrorAction SilentlyContinue
+            throw "Downloaded file is not a valid ZIP archive (URL may have returned an HTML error page: $pkgUrl)."
+        }
+        Unblock-File -Path $zipFile -ErrorAction SilentlyContinue
         Write-Host "      [..] Extracting $pkgName..." -ForegroundColor Cyan
         Expand-Archive -Path $zipFile -DestinationPath $tempExtract -Force
         
@@ -63,6 +140,7 @@ function Install-ZipPackage($pkgName, $pkgUrl, $targetPath, $checkFile = $null, 
                 }
             }
         }
+        Get-ChildItem -Path $targetPath -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
         Remove-Item -Path $zipFile, $tempExtract -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "      [OK] $pkgName installed successfully." -ForegroundColor Green
     } catch {
@@ -124,24 +202,49 @@ if (-not (Test-Path "$ServicesDir\apache\bin\httpd.exe")) {
             }
         } catch {}
     }
-    Install-ZipPackage "Apache 2.4" "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.68-260617-Win64-VS18.zip" "$ServicesDir\apache" "bin\httpd.exe" "Apache24"
+    $apacheUrl = Resolve-ApacheUrl
+    Install-ZipPackage "Apache 2.4" $apacheUrl "$ServicesDir\apache" "bin\httpd.exe" "Apache24"
 } else {
     Write-Host "      [OK] Apache 2.4 is ready." -ForegroundColor Green
 }
 
 # 2. PHP 8.5
-Install-ZipPackage "PHP 8.5" "https://windows.php.net/downloads/releases/php-8.5.9-nts-Win32-vs17-x64.zip" "$ServicesDir\php" "php.exe"
+$phpUrl = Resolve-PhpUrl
+Install-ZipPackage "PHP 8.5" $phpUrl "$ServicesDir\php" "php.exe"
 
 # 3. phpMyAdmin 5.2.3
 Install-ZipPackage "phpMyAdmin" "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip" "$ServicesDir\web\phpmyadmin" "index.php"
 
 # 4. MariaDB 10.11
-Install-ZipPackage "MariaDB 10.11" "https://downloads.mariadb.com/MariaDB/mariadb-10.11.8/winx64-packages/mariadb-10.11.8-winx64.zip" "$ServicesDir\mysql" "bin\mysqld.exe"
+$mariaDbUrl = Resolve-MariaDbUrl
+Install-ZipPackage "MariaDB 10.11" $mariaDbUrl "$ServicesDir\mysql" "bin\mysqld.exe"
 
 # Initialize MariaDB system tables if needed
-if ((Test-Path "$ServicesDir\mysql\bin\mysql_install_db.exe") -and (-not (Test-Path "$ServicesDir\mysql\data\mysql"))) {
+$dbInitExe = $null
+if (Test-Path "$ServicesDir\mysql\bin\mariadb-install-db.exe") {
+    $dbInitExe = "$ServicesDir\mysql\bin\mariadb-install-db.exe"
+} elseif (Test-Path "$ServicesDir\mysql\bin\mysql_install_db.exe") {
+    $dbInitExe = "$ServicesDir\mysql\bin\mysql_install_db.exe"
+}
+
+if (($null -ne $dbInitExe) -and (-not (Test-Path "$ServicesDir\mysql\data\mysql"))) {
     Write-Host "      [..] Initializing MariaDB system tables..." -ForegroundColor Cyan
-    & "$ServicesDir\mysql\bin\mysql_install_db.exe" "--datadir=$ServicesDir\mysql\data" 2>$null | Out-Null
+    try {
+        & $dbInitExe "--datadir=$ServicesDir\mysql\data" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "      [OK] MariaDB system tables initialized." -ForegroundColor Green
+        } else {
+            Write-Host "      [!] Note: MariaDB initialization exited with code $LASTEXITCODE." -ForegroundColor Yellow
+        }
+    } catch {
+        $errMsg = $_.Exception.Message
+        if ($errMsg -match 'Application Control') {
+            Write-Host "      [!] Note: Windows Application Control (Smart App Control / WDAC) blocked '$dbInitExe'." -ForegroundColor Yellow
+            Write-Host "      [i] Allowlist 'C:\DDS\Services' in Application Control policy or install signed MariaDB MSI." -ForegroundColor Gray
+        } else {
+            Write-Host "      [!] Note: MariaDB initialization failed - $errMsg" -ForegroundColor Yellow
+        }
+    }
 }
 
 # 5. Composer for PHP
