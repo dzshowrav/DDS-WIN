@@ -297,12 +297,58 @@ if (Test-Path $SourcePmaConfig) {
     Copy-Item -Path $SourcePmaConfig -Destination "$ServicesDir\web\phpmyadmin\config.inc.php" -Force -ErrorAction SilentlyContinue
 }
 
-# Configure php.ini for PHP 8.5
-$PhpIniPath = "$ServicesDir\php\php.ini"
-if (Test-Path "$ServicesDir\php") {
-    if (-not (Test-Path $PhpIniPath) -and (Test-Path "$ServicesDir\php\php.ini-development")) {
-        Copy-Item -Path "$ServicesDir\php\php.ini-development" -Destination $PhpIniPath -Force
+# Configure php.ini for PHP 8.5 & SSL CA Bundle
+$PhpDir = "$ServicesDir\php"
+$PhpIniPath = "$PhpDir\php.ini"
+$PhpSslDir = "$PhpDir\extras\ssl"
+$CaBundleFile = "$PhpSslDir\cacert.pem"
+$CaBundleIniValue = ($CaBundleFile -replace '\\', '/')
+
+if (Test-Path $PhpDir) {
+    New-Item -ItemType Directory -Force -Path $PhpSslDir | Out-Null
+
+    $needsCaBundle = $true
+    if (Test-Path $CaBundleFile) {
+        $caInfo = Get-Item $CaBundleFile -ErrorAction SilentlyContinue
+        if (($null -ne $caInfo) -and ($caInfo.Length -gt 51200)) {
+            $needsCaBundle = $false
+        }
     }
+
+    if ($needsCaBundle) {
+        Write-Host "      [..] Downloading Mozilla SSL CA bundle (cacert.pem)..." -ForegroundColor Cyan
+        $caDownloaded = $false
+        try {
+            $tmpCa = "$TmpDir\cacert.pem"
+            Invoke-WebRequest -Uri "https://curl.se/ca/cacert.pem" -OutFile $tmpCa -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -UseBasicParsing -TimeoutSec 20
+            if ((Test-Path $tmpCa) -and ((Get-Item $tmpCa).Length -gt 51200)) {
+                $head = Get-Content $tmpCa -TotalCount 20 -Raw -ErrorAction SilentlyContinue
+                if ($head -match 'BEGIN CERTIFICATE') {
+                    Move-Item -Path $tmpCa -Destination $CaBundleFile -Force
+                    $caDownloaded = $true
+                    Write-Host "      [OK] SSL CA bundle installed at $CaBundleFile" -ForegroundColor Green
+                }
+            }
+            Remove-Item -Path $tmpCa -Force -ErrorAction SilentlyContinue
+        } catch {}
+
+        if (-not $caDownloaded) {
+            $pmaCa = "$ServicesDir\web\phpmyadmin\vendor\composer\ca-bundle\res\cacert.pem"
+            if (Test-Path $pmaCa) {
+                Copy-Item -Path $pmaCa -Destination $CaBundleFile -Force
+                Write-Host "      [OK] SSL CA bundle copied from local fallback." -ForegroundColor Green
+            } else {
+                Write-Host "      [!] Note: Could not download cacert.pem; cURL SSL requests may require manual CA setup." -ForegroundColor Yellow
+            }
+        }
+    } else {
+        Write-Host "      [OK] PHP SSL CA bundle is ready." -ForegroundColor Green
+    }
+
+    if (-not (Test-Path $PhpIniPath) -and (Test-Path "$PhpDir\php.ini-development")) {
+        Copy-Item -Path "$PhpDir\php.ini-development" -Destination $PhpIniPath -Force
+    }
+
     if (Test-Path $PhpIniPath) {
         $iniContent = Get-Content $PhpIniPath -Raw -ErrorAction SilentlyContinue
         if ($iniContent -notlike "*=== DDS Windows Configured php.ini ===*") {
@@ -322,6 +368,8 @@ if (Test-Path "$ServicesDir\php") {
                 'post_max_size = 128M',
                 'upload_max_filesize = 128M',
                 'date.timezone = UTC',
+                "curl.cainfo = `"$CaBundleIniValue`"",
+                "openssl.cafile = `"$CaBundleIniValue`"",
                 '',
                 '; Core Extensions',
                 'extension=curl',
@@ -336,6 +384,35 @@ if (Test-Path "$ServicesDir\php") {
                 'extension=zip'
             ) -join "`r`n"
             Add-Content -Path $PhpIniPath -Value $DdsIniConfig -Encoding UTF8
+            $iniContent = Get-Content $PhpIniPath -Raw -ErrorAction SilentlyContinue
+        }
+
+        if ((Test-Path $CaBundleFile) -and ($null -ne $iniContent)) {
+            $updatedIni = $iniContent
+            $iniChanged = $false
+
+            if ($updatedIni -notmatch '(?m)^\s*curl\.cainfo\s*=\s*["'']?[^;\r\n]+') {
+                if ($updatedIni -match '(?m)^;\s*curl\.cainfo\s*=.*$') {
+                    $updatedIni = [regex]::Replace($updatedIni, '(?m)^;\s*curl\.cainfo\s*=.*$', "curl.cainfo = `"$CaBundleIniValue`"")
+                } else {
+                    $updatedIni = $updatedIni.TrimEnd() + "`r`ncurl.cainfo = `"$CaBundleIniValue`"`r`n"
+                }
+                $iniChanged = $true
+            }
+
+            if ($updatedIni -notmatch '(?m)^\s*openssl\.cafile\s*=\s*["'']?[^;\r\n]+') {
+                if ($updatedIni -match '(?m)^;\s*openssl\.cafile\s*=.*$') {
+                    $updatedIni = [regex]::Replace($updatedIni, '(?m)^;\s*openssl\.cafile\s*=.*$', "openssl.cafile = `"$CaBundleIniValue`"")
+                } else {
+                    $updatedIni = $updatedIni.TrimEnd() + "`r`nopenssl.cafile = `"$CaBundleIniValue`"`r`n"
+                }
+                $iniChanged = $true
+            }
+
+            if ($iniChanged) {
+                [System.IO.File]::WriteAllText($PhpIniPath, $updatedIni)
+                Write-Host "      [OK] Configured curl.cainfo & openssl.cafile in php.ini." -ForegroundColor Green
+            }
         }
     }
 }

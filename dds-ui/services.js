@@ -182,6 +182,60 @@ function findLatestErrLog(dirPath) {
   }
 }
 
+function ensurePhpCaBundle() {
+  try {
+    const phpIni = PATHS.phpIni;
+    if (!phpIni || !fs.existsSync(phpIni)) return;
+
+    const phpDir = path.dirname(phpIni);
+    const sslDir = path.join(phpDir, 'extras', 'ssl');
+    const caFile = path.join(sslDir, 'cacert.pem');
+
+    const hasValidCa = (filePath) => {
+      try {
+        return fs.existsSync(filePath) && fs.statSync(filePath).size > 51200;
+      } catch {
+        return false;
+      }
+    };
+
+    if (!hasValidCa(caFile)) {
+      const pmaCa = path.join(PATHS.phpmyadminDir, 'vendor', 'composer', 'ca-bundle', 'res', 'cacert.pem');
+      if (hasValidCa(pmaCa)) {
+        ensureDir(sslDir);
+        fs.copyFileSync(pmaCa, caFile);
+      }
+    }
+
+    if (!hasValidCa(caFile)) return;
+
+    const caIniValue = toApachePath(caFile);
+    let ini = fs.readFileSync(phpIni, 'utf8');
+    let changed = false;
+
+    const ensureSetting = (key) => {
+      const escapedKey = key.replace('.', '\\.');
+      const activeRegex = new RegExp(`^\\s*${escapedKey}\\s*=\\s*["']?[^;\\r\\n]+`, 'm');
+      if (activeRegex.test(ini)) return;
+
+      const commentedRegex = new RegExp(`^;\\s*${escapedKey}\\s*=.*$`, 'm');
+      if (commentedRegex.test(ini)) {
+        ini = ini.replace(commentedRegex, `${key} = "${caIniValue}"`);
+      } else {
+        ini = `${ini.trimEnd()}\r\n${key} = "${caIniValue}"\r\n`;
+      }
+      changed = true;
+    };
+
+    ensureSetting('curl.cainfo');
+    ensureSetting('openssl.cafile');
+
+    if (changed) {
+      fs.writeFileSync(phpIni, ini, 'utf8');
+    }
+  } catch {}
+}
+
 export async function startApache(ssl = false) {
   if (await isApacheRunning()) return { ok: true, port: getDefaultPort(), switchedFrom: null };
 
@@ -190,6 +244,7 @@ export async function startApache(ssl = false) {
   const startupLog = path.join(PATHS.logs, 'apache_startup.log');
 
   if (isWindows) {
+    ensurePhpCaBundle();
     const apacheBin = PATHS.apacheBin;
     const apacheConf = PATHS.apacheConf;
 
