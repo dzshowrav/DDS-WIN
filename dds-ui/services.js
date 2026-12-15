@@ -140,10 +140,14 @@ export async function startApache(ssl = false) {
       execFileSync(apacheBin, ['-t', '-f', apacheConf], { stdio: 'pipe' });
     } catch (err) {
       const msg = (err.stderr || err.stdout || err.message || '').toString().trim();
+      const status = err.status >>> 0;
+      if (status === 0xC0E90002) {
+        throw new Error(`Windows Smart App Control / Code Integrity blocked Apache or its DLL (0xC0E90002). Turn Smart App Control Off in Windows Security (and reboot if required), or use signed binaries.`);
+      }
       if (err.code === 'EACCES' || err.code === 'EPERM' || /Application Control/i.test(msg)) {
         throw new Error(`Windows blocked Apache ("${apacheBin}"). Check Smart App Control / Application Control policy.`);
       }
-      const vcHint = !msg ? ' Missing Visual C++ 2017-2026 (x64) Redistributable or blocked DLL.' : '';
+      const vcHint = !msg ? ` Exit code 0x${status.toString(16).toUpperCase()} — check Visual C++ 2017-2026 (x64) Redistributable or blocked DLL.` : '';
       throw new Error(`Apache configuration error: ${msg}${vcHint}`);
     }
 
